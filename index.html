@@ -55,15 +55,18 @@ h1.title .surv{display:block;color:#9fd8f2;letter-spacing:.38em;text-indent:.38e
 .tile.wavewarn{box-shadow:inset 0 0 0 3px #ff5a4e}
 @keyframes blinkred{0%,100%{box-shadow:inset 0 0 0 3px rgba(255,70,55,.95)}50%{box-shadow:inset 0 0 0 3px rgba(255,70,55,.15)}}
 .tile.danger{animation:blinkred .45s infinite}
-#penguin{position:absolute;z-index:12;pointer-events:none;will-change:transform}
+#penguin{position:absolute;left:0;top:0;z-index:12;pointer-events:none;will-change:transform}
 #penguin .body{width:100%;height:100%;transform-origin:50% 85%}
-#comboBadge{position:absolute;z-index:13;pointer-events:none;background:#2fae62;color:#fff;font-weight:800;font-size:13px;border-radius:999px;padding:2px 9px;transform:translate(-50%,-100%);display:none;white-space:nowrap}
+#comboBadge{position:absolute;left:0;top:0;z-index:13;pointer-events:none;background:#2fae62;color:#fff;font-weight:800;font-size:13px;border-radius:999px;padding:2px 9px;transform:translate(-50%,-100%);display:none;white-space:nowrap}
 .float{position:absolute;z-index:14;pointer-events:none;font-weight:800;text-shadow:0 2px 6px rgba(0,20,40,.6);transform:translate(-50%,-50%);white-space:nowrap;text-align:center}
+#floats{position:absolute;inset:0;pointer-events:none;z-index:14}
 #snow{position:absolute;inset:0;z-index:11;pointer-events:none;overflow:hidden;border-radius:26px}
 #snow i{position:absolute;background:#fff;border-radius:50%;opacity:.85}
 /* dpad */
-#dpad{display:grid;grid-template-columns:repeat(3,64px);grid-template-rows:repeat(3,56px);gap:6px;justify-content:center;margin-top:14px}
-#dpad button{border-radius:16px;background:rgba(30,84,120,.75);color:#dff3fd;font-size:24px;border:1.5px solid rgba(150,200,230,.3)}
+#below{display:flex;align-items:flex-start;justify-content:space-between;margin-top:12px}
+#hint{color:#9fc6dd;font-size:13px;line-height:1.5;max-width:55%;padding-top:6px}
+#dpad{display:grid;grid-template-columns:repeat(3,44px);grid-template-rows:repeat(3,44px);gap:5px;flex:none}
+#dpad button{width:44px;height:44px;border-radius:13px;background:rgba(30,84,120,.75);color:#dff3fd;font-size:18px;border:1.5px solid rgba(150,200,230,.3)}
 #dpad button:active{background:rgba(70,150,195,.9)}
 #dpad .sp{visibility:hidden}
 /* overlays */
@@ -133,11 +136,12 @@ td,th{padding:7px 6px;border-bottom:1px solid rgba(140,190,220,.2);text-align:le
       <div id="comboBadge"></div>
       <div id="floats"></div>
     </div>
+    <div id="below"><div id="hint">滑動 / 點相鄰浮冰 / 方向鍵移動</div>
     <div id="dpad">
       <span class="sp"></span><button data-dir="0,-1">▲</button><span class="sp"></span>
       <button data-dir="-1,0">◀</button><span class="sp"></span><button data-dir="1,0">▶</button>
       <span class="sp"></span><button data-dir="0,1">▼</button><span class="sp"></span>
-    </div>
+    </div></div>
   </div>
   <!-- OVER -->
   <div id="scrOver" class="screen">
