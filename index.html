@@ -206,37 +206,47 @@ const YT=(()=>{
   const inEnv=!!(sdk&&sdk.IN_PLAYABLES_ENV);
   const cache={};let dataHandlers=[],audioHandlers=[],pauseHandlers=[],resumeHandlers=[];
   let firstFrameSent=false,gameReadySent=false,overCount=0,loadDone=!inEnv;const dirtyKeys=new Set();
+  let hostPaused=false,savePending=false,dataPending=false,audioPending=false,audioEnabled;
   function call(fn){try{const r=fn&&fn();if(r&&typeof r.catch==="function")r.catch(()=>{});return r;}catch(e){return undefined;}}
   // Outside Playables, seed cache from localStorage so reads stay synchronous.
   function localGet(k){try{return localStorage.getItem(k);}catch(e){return null;}}
   function get(k,fallback){if(k in cache)return cache[k];const v=inEnv?null:localGet(k);return v===null||v===undefined?fallback:v;}
+  function flushSave(){if(inEnv&&loadDone&&!hostPaused&&savePending){savePending=false;call(()=>sdk.game.saveData(JSON.stringify(cache)));}}
+  function notify(handlers,...args){handlers.forEach(h=>{try{h(...args);}catch(e){}});}
+  function flushNotifications(){
+    if(hostPaused)return;
+    if(audioPending){audioPending=false;notify(audioHandlers,audioEnabled);}
+    if(dataPending){dataPending=false;notify(dataHandlers);}
+    flushSave();
+  }
+  function setAudio(enabled){audioEnabled=!!enabled;audioPending=true;flushNotifications();}
   function set(k,v){cache[k]=v;
-    if(inEnv){dirtyKeys.add(k);if(loadDone)call(()=>sdk.game.saveData(JSON.stringify(cache)));}
+    if(inEnv){dirtyKeys.add(k);savePending=true;flushSave();}
     else{try{localStorage.setItem(k,typeof v==="string"?v:JSON.stringify(v));}catch(e){}}}
   function language(){if(!inEnv)return null;const raw=call(()=>sdk.system.getLanguage());if(!raw||typeof raw!=="string")return null;
     const n=raw.toLowerCase();if(n.startsWith("zh"))return"zh";if(n.startsWith("ja"))return"ja";
     if(n.startsWith("ko"))return"ko";if(n.startsWith("es"))return"es";if(n.startsWith("pt"))return"pt";return"en";}
-  if(sdk){
-    call(()=>sdk.system.onAudioEnabledChange(enabled=>audioHandlers.forEach(h=>{try{h(!!enabled);}catch(e){}})));
-    call(()=>sdk.system.onPause(()=>pauseHandlers.forEach(h=>{try{h();}catch(e){}})));
-    call(()=>sdk.system.onResume(()=>resumeHandlers.forEach(h=>{try{h();}catch(e){}})));
+  if(inEnv){
+    call(()=>sdk.system.onAudioEnabledChange(setAudio));
+    call(()=>sdk.system.onPause(()=>{if(hostPaused)return;hostPaused=true;notify(pauseHandlers);}));
+    call(()=>sdk.system.onResume(()=>{if(!hostPaused)return;hostPaused=false;notify(resumeHandlers);flushNotifications();}));
     const initialAudio=call(()=>sdk.system.isAudioEnabled());
-    if(initialAudio&&typeof initialAudio.then==="function")initialAudio.then(v=>audioHandlers.forEach(h=>{try{h(!!v);}catch(e){}})).catch(()=>{});
-    else if(typeof initialAudio==="boolean")setTimeout(()=>audioHandlers.forEach(h=>{try{h(initialAudio);}catch(e){}}),0);
+    if(initialAudio&&typeof initialAudio.then==="function")initialAudio.then(v=>{if(audioEnabled===undefined)setAudio(v);}).catch(()=>{});
+    else if(typeof initialAudio==="boolean"&&audioEnabled===undefined)setAudio(initialAudio);
     if(inEnv){const finishLoad=()=>{loadDone=true;
-        if(dirtyKeys.size)call(()=>sdk.game.saveData(JSON.stringify(cache)));
-        dataHandlers.forEach(h=>{try{h();}catch(e){}});};
+        dataPending=true;flushNotifications();};
       const p=call(()=>sdk.game.loadData());
       if(p&&typeof p.then==="function")p.then(raw=>{try{const obj=typeof raw==="string"?(raw?JSON.parse(raw):{}):(raw||{});
         if(obj&&typeof obj==="object")Object.keys(obj).forEach(k=>{if(!dirtyKeys.has(k))cache[k]=obj[k];});}catch(e){}
         finishLoad();}).catch(finishLoad);else finishLoad();}}
-  return{inEnv,get,set,language,
-    onData:h=>dataHandlers.push(h),onAudio:h=>audioHandlers.push(h),
+  return{inEnv,get,set,language,get hostPaused(){return hostPaused;},
+    onData(h){dataHandlers.push(h);},onAudio(h){audioHandlers.push(h);},get audioEnabled(){return audioEnabled;},
     onPause:h=>pauseHandlers.push(h),onResume:h=>resumeHandlers.push(h),
-    firstFrameReady(){if(firstFrameSent)return;firstFrameSent=true;if(sdk)call(()=>sdk.game.firstFrameReady());},
-    gameReady(){if(gameReadySent)return;gameReadySent=true;if(sdk)call(()=>sdk.game.gameReady());},
-    sendScore(v){if(inEnv)call(()=>sdk.engagement.sendScore({value:Math.max(0,Math.floor(+v||0))}));},
-    maybeInterstitial(){overCount++;if(inEnv&&overCount%3===0)setTimeout(()=>call(()=>sdk.ads.requestInterstitialAd()),800);}};
+    firstFrameReady(){if(hostPaused||firstFrameSent)return;firstFrameSent=true;if(sdk)call(()=>sdk.game.firstFrameReady());},
+    gameReady(){if(hostPaused||gameReadySent)return;gameReadySent=true;if(sdk)call(()=>sdk.game.gameReady());},
+    sendScore(v){if(inEnv&&!hostPaused)call(()=>sdk.engagement.sendScore({value:Math.max(0,Math.floor(+v||0))}));},
+    recordGameOver(){overCount++;return inEnv&&overCount%3===0;},
+    requestInterstitial(){if(inEnv&&!hostPaused)call(()=>sdk.ads.requestInterstitialAd());}};
 })();
 
 const $=id=>document.getElementById(id);
@@ -256,12 +266,10 @@ pt:{subtitle:"Sobrevivente do gelo",tagline:"O gelo não vai durar. E você?",go
 };
 let lang=YT.language()||YT.get("ice-island-lang","zh"); if(!I18N[lang])lang="zh";
 let muted=YT.get("ice-island-muted","0")==="1"||YT.get("ice-island-muted",false)===true;
-let ytMuted=false,ytPaused=false;
+let ytMuted=YT.audioEnabled===false;
 let bestScore=+YT.get("ice-island-best-score",0)||0;
 let bestTime=+YT.get("ice-island-best-time",0)||0;
-YT.onAudio(enabled=>{ytMuted=!enabled;});
-YT.onPause(()=>{if(phase==="playing"){ytPaused=true;pauseGame();}});
-YT.onResume(()=>{if(ytPaused){ytPaused=false;resumeGame();}});
+YT.onAudio(enabled=>{ytMuted=!enabled;if(ytMuted)silenceAudio();});
 YT.onData(()=>{bestScore=Math.max(bestScore,+YT.get("ice-island-best-score",0)||0);
  bestTime=Math.max(bestTime,+YT.get("ice-island-best-time",0)||0);
  const yl=YT.language();if(yl&&I18N[yl])lang=yl;
@@ -299,12 +307,18 @@ function pengSVG(expr,flip){
  +'<path d="M24 52 Q12 72 20 88 Q30 72 30 56Z" fill="#141c28"/>'
  +'<ellipse cx="38" cy="96" rx="10" ry="4" fill="#f59b23"/><ellipse cx="62" cy="96" rx="10" ry="4" fill="#f59b23"/></svg>'}
 /* ---------- audio ---------- */
-let AC=null;
-function tone(f0,f1,dur,type,gain,delay){if(muted||ytMuted)return;try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();if(AC.state==="suspended")AC.resume();
+let AC=null;const activeTones=new Set();
+function silenceAudio(){
+ for(const o of activeTones){try{o.stop();o.disconnect();}catch(e){}}
+ activeTones.clear();
+}
+function tone(f0,f1,dur,type,gain,delay){if(muted||ytMuted||YT.hostPaused)return;try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();if(AC.state==="suspended")AC.resume();
 const t=AC.currentTime+(delay||0),o=AC.createOscillator(),g=AC.createGain();o.type=type||"sine";
 o.frequency.setValueAtTime(f0,t);if(f1&&f1!==f0)o.frequency.exponentialRampToValueAtTime(f1,t+dur);
 g.gain.setValueAtTime(gain||.05,t);g.gain.exponentialRampToValueAtTime(.0001,t+dur);
-o.connect(g);g.connect(AC.destination);o.start(t);o.stop(t+dur+.02)}catch(e){}}
+o.connect(g);g.connect(AC.destination);activeTones.add(o);
+ o.onended=()=>{activeTones.delete(o);o.disconnect();g.disconnect();};
+ o.start(t);o.stop(t+dur+.02)}catch(e){}}
 const SFX={move:()=>tone(520,520,.06,"sine",.03),slide:()=>tone(700,980,.16,"sine",.04),
 fish:()=>{tone(880,880,.09,"sine",.05);tone(1174,1174,.13,"sine",.05,.07)},
 golden:()=>[880,1108,1318].forEach((f,i)=>tone(f,f,.16,"sine",.05,i*.08)),
@@ -319,7 +333,7 @@ let tiles=[],phase="ready",px=3,py=3,face=1,time=0,score=0,fishCount=0,combo=0,c
 let path=null,buffered=null,falling=0,fallCell=null,freezeUntil=-1,hasRing=false;
 let fishTimer=0,goldenTimer=rand(10,16),crystalTimer=rand(6,9),ringTimer=rand(30,45);
 let waveTimer=96,waveWarn=null,collapseTimer=126,stageIdx=-1,crackWarned=false,happyUntil=0,lastInputAt=0;
-let deathCause="melt",overAt=0;
+let deathCause="melt",overAt=0,adAt=null;
 let pengX=3,pengY=3; // visual position in cells
 function band(t){if(t<30)return{dur:100,regen:3,melt:1.5};if(t<60)return{dur:90,regen:4,melt:2.0};
 if(t<120)return{dur:80,regen:5,melt:3.1};if(t<180)return{dur:65,regen:6,melt:3.9};
@@ -435,12 +449,12 @@ function floatText(cx,cy,txt,color,size,sub){
   {transform:"translate(-50%,-90%) scale(1.12)",opacity:1,offset:.25},
   {transform:"translate(-50%,-190%) scale(1)",opacity:0}],{duration:1100,easing:"ease-out"})
   .onfinish=()=>d.remove()}
-let bannerTO=null;
+let bannerUntil=null;
 function banner(txt,ms){const b=$("bannerTxt");b.textContent=txt;b.classList.add("show");
- clearTimeout(bannerTO);bannerTO=setTimeout(()=>b.classList.remove("show"),ms||2000)}
+ bannerUntil=visualTs+(ms||2000);}
 /* ---------- movement ---------- */
 function tryMove(dx,dy){
- if(phase!=="playing"||falling)return;
+ if(YT.hostPaused||phase!=="playing"||falling)return;
  if(path){buffered=[dx,dy];return}
  const nx=px+dx,ny=py+dy;
  if(nx<0||nx>6||ny<0||ny>6)return;
@@ -469,7 +483,7 @@ function collect(x,y){
  if(kind==="fish"||kind==="golden"){
   const mult=kind==="fish"?1+(1-r)*2:1+(1-r);
   const val=Math.round((kind==="fish"?50:300)*mult);
-  score+=val;fishCount++;happyUntil=performance.now()+700;
+  score+=val;fishCount++;happyUntil=visualTs+700;
   const risk=(kind==="fish"&&r<=.25)||(kind==="golden"&&r<=.40);
   if(risk)floatText(x,y,"+"+fmtN(val),"#ffd95e",34,"RISK BONUS ×"+mult.toFixed(1));
   else floatText(x,y,"+"+val,kind==="golden"?"#ffd95e":"#ffffff",22);
@@ -521,13 +535,13 @@ function resolveFall(){
  gameOver();
 }
 function gameOver(){
- phase="over";overAt=performance.now();SFX.over();
+ phase="over";overAt=visualTs;SFX.over();
  const finalScore=Math.floor(score),finalTime=Math.floor(time);
  const isNewRecord=finalScore>bestScore||finalTime>bestTime;
  bestScore=Math.max(bestScore,finalScore);bestTime=Math.max(bestTime,finalTime);
  YT.set("ice-island-best-score",bestScore);
  YT.set("ice-island-best-time",bestTime);
- YT.sendScore(bestScore);YT.maybeInterstitial();
+ YT.sendScore(bestScore);adAt=YT.recordGameOver()?overAt+800:null;
  $("ovScore").textContent=fmtN(finalScore);$("ovTime").textContent=fmtT(finalTime);$("ovFish").textContent=fishCount;
  $("deathCause").textContent=deathCause==="water"?T().deathWater:T().deathMelt;
  $("newRecord").textContent=isNewRecord?T().newRecord:"";
@@ -680,10 +694,9 @@ function updateHUD(force){
  if(force)$("stagePill").textContent=T().stages[stageOf(time)];
 }
 function show(id){["scrHome","scrGame","scrOver"].forEach(s=>$(s).classList.toggle("on",s===id))}
-function startGame(){resetGame();phase="playing";show("scrGame");
- requestAnimationFrame(()=>{buildBoard();layoutPenguin()})}
-function pauseGame(){if(phase!=="playing")return;phase="paused";$("ovPause").classList.add("on")}
-function resumeGame(){if(phase!=="paused")return;phase="playing";$("ovPause").classList.remove("on")}
+function startGame(){if(YT.hostPaused)return;adAt=null;resetGame();phase="playing";show("scrGame");layoutPenguin();}
+function pauseGame(){if(YT.hostPaused||phase!=="playing")return;phase="paused";$("ovPause").classList.add("on")}
+function resumeGame(){if(YT.hostPaused||phase!=="paused")return;phase="playing";$("ovPause").classList.remove("on")}
 /* ---------- snow ---------- */
 const snowEl=$("snow");let snowFlakes=[];
 for(let i=0;i<36;i++){const f=document.createElement("i");
@@ -697,11 +710,36 @@ function renderSnow(dt,now){
   f.el.style.transform="translate("+(f.x*r.width+Math.sin(now/700+f.ph)*14)+"px,"+(f.y*r.height)+"px)"});
 }
 /* ---------- main loop ---------- */
-let lastTs=0,lastExpr="";
+// Host suspension is independent of the player's ready/playing/paused/over phase.
+let lastTs=null,lastExpr="",visualTs=0,rafId=null;
+let hostAnimations=[];
+function scheduleFrame(){if(!YT.hostPaused&&rafId===null)rafId=requestAnimationFrame(loop);}
+function suspendHost(){
+ if(rafId!==null){cancelAnimationFrame(rafId);rafId=null;}
+ lastTs=null;ptrStart=null;ptrFired=false;
+ ["app","ovPause","ovTut","ovSet"].forEach(id=>$(id).inert=true);
+ silenceAudio();
+ if(AC)AC.suspend().catch(()=>{});
+ hostAnimations=(document.getAnimations?document.getAnimations():[]).filter(a=>a.playState==="running"||a.pending);
+ hostAnimations.forEach(a=>a.pause());
+}
+function resumeHost(){
+ ["app","ovPause","ovTut","ovSet"].forEach(id=>$(id).inert=false);
+ hostAnimations.forEach(a=>{if(a.playState==="paused"&&a.effect)a.play();});
+ hostAnimations=[];lastTs=null;scheduleFrame();
+}
 function loop(ts){
- requestAnimationFrame(loop);YT.firstFrameReady();YT.gameReady();
- const dt=Math.min(.05,(ts-lastTs)/1000||0);lastTs=ts;
+ rafId=null;
+ if(YT.hostPaused)return;
+ const dt=lastTs===null?0:Math.min(.05,Math.max(0,(ts-lastTs)/1000));lastTs=ts;
+ visualTs+=dt*1000;
+ YT.firstFrameReady();YT.gameReady();
+ if(bannerUntil!==null&&visualTs>=bannerUntil){bannerUntil=null;$("bannerTxt").classList.remove("show");}
+ if(adAt!==null&&visualTs>=adAt){adAt=null;if(phase==="over")YT.requestInterstitial();}
+ if(YT.hostPaused)return;
+ ts=visualTs;
  if(phase==="playing")simulate(dt);
+ if(YT.hostPaused)return;
  if(phase==="playing"||phase==="paused"){
   renderTiles();layoutPenguin();renderSnow(dt,ts);
   // penguin expression & body motion
@@ -721,11 +759,12 @@ function loop(ts){
   else{const br=1+Math.sin(ts/900)*.022;
    body.style.transform="scaleY("+br+")"}
  }
+ scheduleFrame();
 }
-requestAnimationFrame(loop);
 /* ---------- input ---------- */
 let ptrStart=null,ptrFired=false;
 boardEl.addEventListener("pointerdown",e=>{
+ if(YT.hostPaused||phase!=="playing")return;
  ptrStart={x:e.clientX,y:e.clientY};ptrFired=false;
  const now=performance.now();
  if(now-lastInputAt<30)return;
@@ -737,7 +776,7 @@ boardEl.addEventListener("pointerdown",e=>{
   lastInputAt=now;ptrFired=true;tryMove(cx-px,cy-py)}
 });
 boardEl.addEventListener("pointermove",e=>{
- if(!ptrStart||ptrFired)return;
+ if(YT.hostPaused||phase!=="playing"||!ptrStart||ptrFired)return;
  const dx=e.clientX-ptrStart.x,dy=e.clientY-ptrStart.y;
  if(Math.max(Math.abs(dx),Math.abs(dy))<24)return;
  const now=performance.now();if(now-lastInputAt<30)return;
@@ -748,17 +787,18 @@ boardEl.addEventListener("pointermove",e=>{
 boardEl.addEventListener("pointerup",()=>{ptrStart=null});
 boardEl.addEventListener("pointercancel",()=>{ptrStart=null});
 document.querySelectorAll("#dpad button").forEach(btn=>{
- btn.addEventListener("pointerdown",e=>{e.preventDefault();
+ btn.addEventListener("pointerdown",e=>{if(YT.hostPaused||phase!=="playing")return;e.preventDefault();
   const now=performance.now();if(now-lastInputAt<30)return;lastInputAt=now;
   const d=btn.dataset.dir.split(",").map(Number);tryMove(d[0],d[1])})});
 document.addEventListener("keydown",e=>{
+ if(YT.hostPaused){e.preventDefault();return;}
  const k=e.key.toLowerCase();
  if(["arrowup","arrowdown","arrowleft","arrowright"," "].includes(k))e.preventDefault();
  if(k==="p"||k==="escape"){
   if(phase==="playing")pauseGame();else if(phase==="paused")resumeGame();return}
  if(k===" "||k==="enter"){
   if(phase==="ready")startGame();
-  else if(phase==="over"){if(performance.now()-overAt>=800)startGame()}
+  else if(phase==="over"){if(visualTs-overAt>=800)startGame()}
   else if(phase==="paused")resumeGame();
   return}
  if(phase!=="playing")return;
@@ -766,25 +806,27 @@ document.addEventListener("keydown",e=>{
   arrowleft:[-1,0],a:[-1,0],arrowright:[1,0],d:[1,0]};
  if(map[k]&&!e.repeat)tryMove(map[k][0],map[k][1]);
 });
-document.addEventListener("visibilitychange",()=>{
+// Page Visibility is only a fallback for the standalone web build.
+if(!YT.inEnv)document.addEventListener("visibilitychange",()=>{
  if(document.hidden&&phase==="playing")pauseGame()});
-window.addEventListener("resize",()=>{tiles.forEach(t=>t.sig="");layoutPenguin()});
+window.addEventListener("resize",()=>{if(YT.hostPaused)return;tiles.forEach(t=>t.sig="");layoutPenguin()});
 /* ---------- UI wiring ---------- */
-$("startBtn").onclick=startGame;
-$("againBtn").onclick=()=>{if(performance.now()-overAt>=800)startGame()};
-$("homeBtn").onclick=()=>{phase="ready";refreshHome();show("scrHome")};
-$("pauseBtn").onclick=pauseGame;
-$("resumeBtn").onclick=resumeGame;
-$("restartBtn").onclick=()=>{$("ovPause").classList.remove("on");startGame()};
-$("quitBtn").onclick=()=>{$("ovPause").classList.remove("on");phase="ready";refreshHome();show("scrHome")};
-$("tutBtn").onclick=()=>$("ovTut").classList.add("on");
-$("setBtn").onclick=()=>$("ovSet").classList.add("on");
-$("pauseTutBtn").onclick=()=>$("ovTut").classList.add("on");
-$("pauseSetBtn").onclick=()=>$("ovSet").classList.add("on");
+const unpaused=fn=>(...args)=>{if(!YT.hostPaused)return fn(...args);};
+$("startBtn").onclick=unpaused(startGame);
+$("againBtn").onclick=unpaused(()=>{if(visualTs-overAt>=800)startGame()});
+$("homeBtn").onclick=unpaused(()=>{adAt=null;phase="ready";refreshHome();show("scrHome")});
+$("pauseBtn").onclick=unpaused(pauseGame);
+$("resumeBtn").onclick=unpaused(resumeGame);
+$("restartBtn").onclick=unpaused(()=>{$("ovPause").classList.remove("on");startGame()});
+$("quitBtn").onclick=unpaused(()=>{$("ovPause").classList.remove("on");adAt=null;phase="ready";refreshHome();show("scrHome")});
+$("tutBtn").onclick=unpaused(()=>$("ovTut").classList.add("on"));
+$("setBtn").onclick=unpaused(()=>$("ovSet").classList.add("on"));
+$("pauseTutBtn").onclick=unpaused(()=>$("ovTut").classList.add("on"));
+$("pauseSetBtn").onclick=unpaused(()=>$("ovSet").classList.add("on"));
 document.querySelectorAll("[data-close]").forEach(b=>
- b.onclick=()=>$(b.dataset.close).classList.remove("on"));
-$("muteSwitch").onclick=()=>{muted=!muted;
- YT.set("ice-island-muted",muted?"1":"0");applyLang()};
+ b.onclick=unpaused(()=>$(b.dataset.close).classList.remove("on")));
+$("muteSwitch").onclick=unpaused(()=>{muted=!muted;if(muted)silenceAudio();
+ YT.set("ice-island-muted",muted?"1":"0");applyLang()});
 function refreshHome(){
  $("homeBestScore").textContent=fmtN(bestScore);
  $("homeBestTime").textContent=fmtT(bestTime);
@@ -819,12 +861,14 @@ function applyLang(){
  LANGS.forEach(([code,name])=>{
   const b=document.createElement("button");
   b.className="langbtn"+(code===lang?" sel":"");b.textContent=name;
-  b.onclick=()=>{lang=code;YT.set("ice-island-lang",code);applyLang()};
+  b.onclick=unpaused(()=>{lang=code;YT.set("ice-island-lang",code);applyLang()});
   $("langList").appendChild(b)});
  if(stageIdx>=0)$("stagePill").textContent=t.stages[stageIdx];
  refreshHome();
 }
 resetGame();phase="ready";applyLang();show("scrHome");
+YT.onPause(suspendHost);YT.onResume(resumeHost);
+if(YT.hostPaused)suspendHost();else scheduleFrame();
 </script>
 </body>
 </html>
