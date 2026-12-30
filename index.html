@@ -77,6 +77,26 @@ h1.title .surv{display:block;color:#9fd8f2;letter-spacing:.38em;text-indent:.38e
 /* overlays */
 .overlay{position:fixed;inset:0;background:rgba(5,22,38,.88);z-index:50;display:none;overflow-y:auto}
 .overlay.on{display:block}
+#ovTut,#ovSet{z-index:60}
+#hud1 .slab,.stat3 .lab{text-transform:uppercase}
+.breakdown{margin-top:14px;background:rgba(40,95,135,.55);border-radius:16px;padding:10px 16px}
+.breakdown .brow{display:flex;justify-content:space-between;align-items:center;padding:6px 0;font-size:15px;color:#cfe6f4}
+.breakdown .brow+.brow{border-top:1px solid rgba(140,190,220,.2)}
+.breakdown .bval{font-weight:800;font-variant-numeric:tabular-nums;color:#fff}
+.invalidFlash{position:absolute;z-index:15;pointer-events:none;border:3px solid #ff4637;background:rgba(255,70,55,.38);border-radius:20%;animation:invalidShake .32s ease-in-out}
+@keyframes invalidShake{0%,100%{transform:translateX(0);opacity:1}25%{transform:translateX(-4px)}50%{transform:translateX(4px)}75%{transform:translateX(-3px);opacity:.85}}
+.sidebar{display:none}
+@media(min-width:1100px){
+ .sidebar{display:block;position:fixed;top:24px;width:220px;z-index:5;background:rgba(20,64,92,.75);border-radius:18px;padding:18px;box-shadow:0 10px 34px rgba(0,0,0,.35)}
+ #sideLeft{left:calc(50% - 520px)}
+ #sideRight{left:calc(50% + 300px)}
+ .sidebar .sideLab{color:#a9c8dc;font-size:14px;margin:14px 0 6px}
+ .sidebar .sideLab:first-child{margin-top:0}
+ .sidebar .sideVal{font-size:32px;font-weight:800;font-variant-numeric:tabular-nums}
+ .sidebar .sideVal.amber{color:#ffc95e}
+ .sidebar .sideStage{font-size:19px;font-weight:800;line-height:1.4;color:#d8f4ff}
+ .sidebar .sideControls{margin:0;color:#cfe6f4;font-size:14.5px;line-height:1.65}
+}
 .card{max-width:520px;margin:26px auto;background:#0e3049;border-radius:24px;padding:24px 22px;box-shadow:0 16px 50px rgba(0,0,0,.5)}
 .card h2{margin:0 0 16px;text-align:center;font-size:26px}
 .card p,.card li{color:#cfe6f4;line-height:1.65;font-size:15.5px}
@@ -104,6 +124,14 @@ td,th{padding:7px 6px;border-bottom:1px solid rgba(140,190,220,.2);text-align:le
 </style>
 </head>
 <body>
+<aside class="sidebar" id="sideLeft">
+  <div class="sideLab" data-i18n="bestScore"></div><div class="sideVal amber" id="sideBestScore">0</div>
+  <div class="sideLab" data-i18n="bestTime"></div><div class="sideVal" id="sideBestTime">00:00</div>
+</aside>
+<aside class="sidebar" id="sideRight">
+  <div class="sideLab" data-i18n="nextStage"></div><div class="sideStage" id="sideNextStage"></div>
+  <div class="sideLab" data-i18n="controls"></div><p class="sideControls" data-i18n="controlsText"></p>
+</aside>
 <div id="app">
   <!-- HOME -->
   <div id="scrHome" class="screen on">
@@ -125,7 +153,7 @@ td,th{padding:7px 6px;border-bottom:1px solid rgba(140,190,220,.2);text-align:le
   <!-- GAME -->
   <div id="scrGame" class="screen">
     <div id="hud1">
-      <div class="scorebox"><div class="slab">SCORE</div><div class="sval" id="scoreVal">0</div></div>
+      <div class="scorebox"><div class="slab" data-i18n="score">SCORE</div><div class="sval" id="scoreVal">0</div></div>
       <div id="timer">00:00</div>
       <div id="fishbox"><span>🐟</span><span id="fishVal">0</span></div>
       <button id="pauseBtn" aria-label="pause">⏸</button>
@@ -159,9 +187,14 @@ td,th{padding:7px 6px;border-bottom:1px solid rgba(140,190,220,.2);text-align:le
         <div id="deathCause"></div>
         <div id="newRecord"></div>
         <div class="stat3">
-          <div><div class="lab">SCORE</div><div class="val" id="ovScore">0</div></div>
+          <div><div class="lab" data-i18n="score">SCORE</div><div class="val" id="ovScore">0</div></div>
           <div><div class="lab" data-i18n="survival"></div><div class="val" id="ovTime">00:00</div></div>
           <div><div class="lab" data-i18n="fishGot"></div><div class="val" id="ovFish">0</div></div>
+        </div>
+        <div class="breakdown">
+          <div class="brow"><span data-i18n="breakdownFish"></span><span class="bval" id="bdFish">0</span></div>
+          <div class="brow"><span data-i18n="breakdownCombo"></span><span class="bval" id="bdCombo">0</span></div>
+          <div class="brow"><span data-i18n="breakdownSurvival"></span><span class="bval" id="bdSurvival">0</span></div>
         </div>
         <div class="records" style="margin-top:14px">
           <div><div class="lab" data-i18n="bestScore"></div><div class="val amber" id="ovBestScore">0</div></div>
@@ -206,47 +239,37 @@ const YT=(()=>{
   const inEnv=!!(sdk&&sdk.IN_PLAYABLES_ENV);
   const cache={};let dataHandlers=[],audioHandlers=[],pauseHandlers=[],resumeHandlers=[];
   let firstFrameSent=false,gameReadySent=false,overCount=0,loadDone=!inEnv;const dirtyKeys=new Set();
-  let hostPaused=false,savePending=false,dataPending=false,audioPending=false,audioEnabled;
   function call(fn){try{const r=fn&&fn();if(r&&typeof r.catch==="function")r.catch(()=>{});return r;}catch(e){return undefined;}}
   // Outside Playables, seed cache from localStorage so reads stay synchronous.
   function localGet(k){try{return localStorage.getItem(k);}catch(e){return null;}}
   function get(k,fallback){if(k in cache)return cache[k];const v=inEnv?null:localGet(k);return v===null||v===undefined?fallback:v;}
-  function flushSave(){if(inEnv&&loadDone&&!hostPaused&&savePending){savePending=false;call(()=>sdk.game.saveData(JSON.stringify(cache)));}}
-  function notify(handlers,...args){handlers.forEach(h=>{try{h(...args);}catch(e){}});}
-  function flushNotifications(){
-    if(hostPaused)return;
-    if(audioPending){audioPending=false;notify(audioHandlers,audioEnabled);}
-    if(dataPending){dataPending=false;notify(dataHandlers);}
-    flushSave();
-  }
-  function setAudio(enabled){audioEnabled=!!enabled;audioPending=true;flushNotifications();}
   function set(k,v){cache[k]=v;
-    if(inEnv){dirtyKeys.add(k);savePending=true;flushSave();}
+    if(inEnv){dirtyKeys.add(k);if(loadDone)call(()=>sdk.game.saveData(JSON.stringify(cache)));}
     else{try{localStorage.setItem(k,typeof v==="string"?v:JSON.stringify(v));}catch(e){}}}
   function language(){if(!inEnv)return null;const raw=call(()=>sdk.system.getLanguage());if(!raw||typeof raw!=="string")return null;
     const n=raw.toLowerCase();if(n.startsWith("zh"))return"zh";if(n.startsWith("ja"))return"ja";
     if(n.startsWith("ko"))return"ko";if(n.startsWith("es"))return"es";if(n.startsWith("pt"))return"pt";return"en";}
-  if(inEnv){
-    call(()=>sdk.system.onAudioEnabledChange(setAudio));
-    call(()=>sdk.system.onPause(()=>{if(hostPaused)return;hostPaused=true;notify(pauseHandlers);}));
-    call(()=>sdk.system.onResume(()=>{if(!hostPaused)return;hostPaused=false;notify(resumeHandlers);flushNotifications();}));
+  if(sdk){
+    call(()=>sdk.system.onAudioEnabledChange(enabled=>audioHandlers.forEach(h=>{try{h(!!enabled);}catch(e){}})));
+    call(()=>sdk.system.onPause(()=>pauseHandlers.forEach(h=>{try{h();}catch(e){}})));
+    call(()=>sdk.system.onResume(()=>resumeHandlers.forEach(h=>{try{h();}catch(e){}})));
     const initialAudio=call(()=>sdk.system.isAudioEnabled());
-    if(initialAudio&&typeof initialAudio.then==="function")initialAudio.then(v=>{if(audioEnabled===undefined)setAudio(v);}).catch(()=>{});
-    else if(typeof initialAudio==="boolean"&&audioEnabled===undefined)setAudio(initialAudio);
+    if(initialAudio&&typeof initialAudio.then==="function")initialAudio.then(v=>audioHandlers.forEach(h=>{try{h(!!v);}catch(e){}})).catch(()=>{});
+    else if(typeof initialAudio==="boolean")setTimeout(()=>audioHandlers.forEach(h=>{try{h(initialAudio);}catch(e){}}),0);
     if(inEnv){const finishLoad=()=>{loadDone=true;
-        dataPending=true;flushNotifications();};
+        if(dirtyKeys.size)call(()=>sdk.game.saveData(JSON.stringify(cache)));
+        dataHandlers.forEach(h=>{try{h();}catch(e){}});};
       const p=call(()=>sdk.game.loadData());
       if(p&&typeof p.then==="function")p.then(raw=>{try{const obj=typeof raw==="string"?(raw?JSON.parse(raw):{}):(raw||{});
         if(obj&&typeof obj==="object")Object.keys(obj).forEach(k=>{if(!dirtyKeys.has(k))cache[k]=obj[k];});}catch(e){}
         finishLoad();}).catch(finishLoad);else finishLoad();}}
-  return{inEnv,get,set,language,get hostPaused(){return hostPaused;},
-    onData(h){dataHandlers.push(h);},onAudio(h){audioHandlers.push(h);},get audioEnabled(){return audioEnabled;},
+  return{inEnv,get,set,language,
+    onData:h=>dataHandlers.push(h),onAudio:h=>audioHandlers.push(h),
     onPause:h=>pauseHandlers.push(h),onResume:h=>resumeHandlers.push(h),
-    firstFrameReady(){if(hostPaused||firstFrameSent)return;firstFrameSent=true;if(sdk)call(()=>sdk.game.firstFrameReady());},
-    gameReady(){if(hostPaused||gameReadySent)return;gameReadySent=true;if(sdk)call(()=>sdk.game.gameReady());},
-    sendScore(v){if(inEnv&&!hostPaused)call(()=>sdk.engagement.sendScore({value:Math.max(0,Math.floor(+v||0))}));},
-    recordGameOver(){overCount++;return inEnv&&overCount%3===0;},
-    requestInterstitial(){if(inEnv&&!hostPaused)call(()=>sdk.ads.requestInterstitialAd());}};
+    firstFrameReady(){if(firstFrameSent)return;firstFrameSent=true;if(sdk)call(()=>sdk.game.firstFrameReady());},
+    gameReady(){if(gameReadySent)return;gameReadySent=true;if(sdk)call(()=>sdk.game.gameReady());},
+    sendScore(v){if(inEnv)call(()=>sdk.engagement.sendScore({value:Math.max(0,Math.floor(+v||0))}));},
+    maybeInterstitial(){overCount++;if(inEnv&&overCount%3===0)setTimeout(()=>call(()=>sdk.ads.requestInterstitialAd()),800);}};
 })();
 
 const $=id=>document.getElementById(id);
@@ -257,19 +280,21 @@ const fmtN=n=>Math.round(n).toLocaleString("en-US");
 /* ---------- i18n ---------- */
 const LANGS=[["zh","繁體中文"],["en","English"],["ja","日本語"],["ko","한국어"],["es","Español"],["pt","Português"]];
 const I18N={
-zh:{subtitle:"極冰求生",tagline:"冰終將融化，你能活多久？",goal:"在融化的浮冰上活下去，收集魚類得分！",deathWater:"死因：踩入水洞",deathMelt:"死因：腳下的冰碎了",newRecord:"🏆 新紀錄！",restartHint:"按空白鍵再來一局",bestScore:"最高分數",bestTime:"最長生存",start:"▶ 開始遊戲",tutorial:"📖 遊戲教學",settings:"⚙ 遊戲設定",close:"關閉",sound:"音效",paused:"暫停",resume:"▶ 繼續遊戲",again:"再來一局",home:"回主畫面",fell:"落水了！",survival:"生存時間",fishGot:"收集魚類",stages:["風平浪靜","融化加快","滑溜浮冰出現","海浪來襲","暴風雪"],freezeLeft:"❄ 融化暫停",frozenBanner:"❄ 冰凍水晶！融化暫停 5 秒",ringBanner:"🛟 救生圈救了你！",waveBanner:"🌊 海浪來襲！",blizzardBanner:"🌨 暴風雪！",tut:["<b>目標</b>：在不斷融化的浮冰上生存，收集魚類。站立的浮冰融化速度是自然融化的 3 倍，別停太久！","<b>操作</b>：方向鍵 / WASD、滑動、點擊相鄰浮冰，或下方方向鍵。主動跳進海水或站的冰融化就會落水。","<b>滑溜浮冰</b>：踩上後沿移動方向滑行，遇到海水或邊界會停在最後一塊冰上，不會落水。","<b>風險獎勵</b>：越接近崩塌的浮冰，上面的魚越值錢。黃金魚只出現在危險的冰上！連續踏上不同浮冰還有 Combo 加分。","<b>道具</b>：❄ 冰凍水晶暫停融化 5 秒；🛟 救生圈抵銷一次落水。"],legend:["安全 100%","輕微龜裂 60%","嚴重龜裂 25%","即將崩塌 5%","滑溜浮冰","海水","重新結冰"],diffT:"難度隨時間增加",diff:[["0:00","風平浪靜"],["0:30","融化加快"],["1:00","滑溜浮冰出現"],["1:30","海浪推動浮冰"],["2:00","暴風雪、視野縮小"]]},
-en:{subtitle:"Frostbound Survivor",tagline:"The ice won't last. Will you?",goal:"Survive on the melting ice and collect fish to score!",deathWater:"Cause: stepped into water",deathMelt:"Cause: the ice under you broke",newRecord:"🏆 New record!",restartHint:"Press Space to play again",bestScore:"Best Score",bestTime:"Longest Survival",start:"▶ Start",tutorial:"📖 How to Play",settings:"⚙ Settings",close:"Close",sound:"Sound",paused:"Paused",resume:"▶ Resume",again:"Play Again",home:"Home",fell:"You fell in!",survival:"Survival",fishGot:"Fish",stages:["Calm Seas","Melting Faster","Slippery Ice","Waves","Blizzard"],freezeLeft:"❄ Melt paused",frozenBanner:"❄ Crystal! Melting paused 5s",ringBanner:"🛟 The lifebuoy saved you!",waveBanner:"🌊 Wave incoming!",blizzardBanner:"🌨 Blizzard!",tut:["<b>Goal</b>: Survive on melting ice and collect fish. Ice under you melts 3× faster — keep moving!","<b>Controls</b>: Arrow keys / WASD, swipe, tap an adjacent tile, or the D-pad. Jumping into water or standing on melted ice ends the run.","<b>Slippery ice</b>: You slide in your direction and stop at water or the edge — you won't fall.","<b>Risk & reward</b>: Fish on crumbling ice are worth more. Golden fish only appear on dangerous ice! Step on different tiles for Combo points.","<b>Items</b>: ❄ Crystal pauses melting for 5s; 🛟 Lifebuoy cancels one fall."],legend:["Safe 100%","Cracked 60%","Severe 25%","Collapsing 5%","Slippery","Water","Refreezing"],diffT:"Difficulty over time",diff:[["0:00","Calm seas"],["0:30","Melting faster"],["1:00","Slippery ice appears"],["1:30","Waves push the ice"],["2:00","Blizzard, low visibility"]]},
-ja:{subtitle:"極冰求生",tagline:"氷はいつか溶ける。あなたはどれだけ生き延びられる？",goal:"溶ける氷の上で生き延び、魚を集めて得点しよう！",deathWater:"原因：水に落ちた",deathMelt:"原因：足元の氷が割れた",newRecord:"🏆 新記録！",restartHint:"スペースキーでもう一度",bestScore:"最高スコア",bestTime:"最長生存",start:"▶ スタート",tutorial:"📖 遊び方",settings:"⚙ 設定",close:"閉じる",sound:"サウンド",paused:"一時停止",resume:"▶ 再開",again:"もう一度",home:"ホームへ",fell:"落ちた！",survival:"生存時間",fishGot:"魚",stages:["穏やかな海","融解加速","滑る氷","波","吹雪"],freezeLeft:"❄ 融解停止",frozenBanner:"❄ クリスタル！融解5秒停止",ringBanner:"🛟 浮き輪に救われた！",waveBanner:"🌊 波が来る！",blizzardBanner:"🌨 吹雪！",tut:["<b>目標</b>：溶ける氷の上で生き延び、魚を集めよう。立っている氷は3倍速く溶ける！","<b>操作</b>：方向キー/WASD、スワイプ、隣の氷をタップ、または方向ボタン。","<b>滑る氷</b>：進行方向に滑り、水や端で止まる。落ちない。","<b>リスクと報酬</b>：崩れかけの氷の魚ほど高得点。金の魚は危険な氷にだけ！","<b>アイテム</b>：❄ クリスタルは融解を5秒停止、🛟 浮き輪は落下を1回防ぐ。"],legend:["安全 100%","ひび 60%","深刻 25%","崩壊寸前 5%","滑る氷","海水","再凍結"],diffT:"時間で難易度上昇",diff:[["0:00","穏やかな海"],["0:30","融解加速"],["1:00","滑る氷が出現"],["1:30","波が氷を押す"],["2:00","吹雪・視界低下"]]},
-ko:{subtitle:"극빙 생존",tagline:"얼음은 결국 녹습니다. 당신은 얼마나 버틸 수 있나요?",goal:"녹는 얼음 위에서 살아남고 물고기를 모아 점수를 얻으세요!",deathWater:"원인: 물에 빠졌어요",deathMelt:"원인: 발밑 얼음이 깨졌어요",newRecord:"🏆 새 기록!",restartHint:"스페이스바를 눌러 다시 하기",bestScore:"최고 점수",bestTime:"최장 생존",start:"▶ 시작하기",tutorial:"📖 게임 방법",settings:"⚙ 설정",close:"닫기",sound:"사운드",paused:"일시정지",resume:"▶ 계속하기",again:"다시 하기",home:"홈으로",fell:"물에 빠졌어요!",survival:"생존 시간",fishGot:"물고기",stages:["잔잔한 바다","녹는 속도 증가","미끄러운 얼음","파도","눈보라"],freezeLeft:"❄ 녹음 정지",frozenBanner:"❄ 크리스탈! 5초간 녹음 정지",ringBanner:"🛟 구명튜브가 살렸어요!",waveBanner:"🌊 파도가 옵니다!",blizzardBanner:"🌨 눈보라!",tut:["<b>목표</b>: 녹는 얼음 위에서 생존하며 물고기를 모으세요. 서 있는 얼음은 3배 빨리 녹아요!","<b>조작</b>: 방향키/WASD, 스와이프, 옆 얼음 탭, 또는 방향 버튼.","<b>미끄러운 얼음</b>: 이동 방향으로 미끄러져 물이나 가장자리에서 멈춰요.","<b>위험과 보상</b>: 무너지기 직전 얼음의 물고기가 더 비싸요. 황금 물고기는 위험한 얼음에만!","<b>아이템</b>: ❄ 크리스탈은 녹음을 5초 멈추고, 🛟 구명튜브는 낙하를 1회 막아요."],legend:["안전 100%","균열 60%","심각 25%","붕괴 직전 5%","미끄러움","바다","다시 어는 중"],diffT:"시간에 따른 난이도",diff:[["0:00","잔잔한 바다"],["0:30","녹는 속도 증가"],["1:00","미끄러운 얼음 등장"],["1:30","파도가 얼음을 밀어요"],["2:00","눈보라, 시야 감소"]]},
-es:{subtitle:"Superviviente del hielo",tagline:"El hielo no durará. ¿Y tú?",goal:"¡Sobrevive en el hielo que se derrite y recoge peces para puntuar!",deathWater:"Causa: caíste al agua",deathMelt:"Causa: el hielo bajo ti se rompió",newRecord:"🏆 ¡Nuevo récord!",restartHint:"Pulsa Espacio para jugar otra vez",bestScore:"Récord",bestTime:"Supervivencia máx.",start:"▶ Jugar",tutorial:"📖 Cómo jugar",settings:"⚙ Ajustes",close:"Cerrar",sound:"Sonido",paused:"Pausa",resume:"▶ Continuar",again:"Jugar otra vez",home:"Inicio",fell:"¡Caíste al agua!",survival:"Supervivencia",fishGot:"Peces",stages:["Mar en calma","Deshielo rápido","Hielo resbaladizo","Olas","Ventisca"],freezeLeft:"❄ Deshielo pausado",frozenBanner:"❄ ¡Cristal! Deshielo pausado 5s",ringBanner:"🛟 ¡El salvavidas te salvó!",waveBanner:"🌊 ¡Viene una ola!",blizzardBanner:"🌨 ¡Ventisca!",tut:["<b>Objetivo</b>: Sobrevive en el hielo que se derrite y recoge peces. El hielo bajo ti se derrite 3× más rápido.","<b>Controles</b>: Flechas/WASD, desliza, toca un bloque vecino o usa el mando.","<b>Hielo resbaladizo</b>: Te deslizas y paras ante el agua o el borde, sin caer.","<b>Riesgo y recompensa</b>: Los peces en hielo a punto de romperse valen más. ¡El pez dorado solo aparece ahí!","<b>Objetos</b>: ❄ El cristal pausa el deshielo 5s; 🛟 el salvavidas cancela una caída."],legend:["Seguro 100%","Agrietado 60%","Grave 25%","Colapsando 5%","Resbaladizo","Agua","Recongelando"],diffT:"Dificultad con el tiempo",diff:[["0:00","Mar en calma"],["0:30","Deshielo rápido"],["1:00","Hielo resbaladizo"],["1:30","Las olas empujan"],["2:00","Ventisca, poca visión"]]},
-pt:{subtitle:"Sobrevivente do gelo",tagline:"O gelo não vai durar. E você?",goal:"Sobreviva no gelo derretendo e colete peixes para pontuar!",deathWater:"Causa: você caiu na água",deathMelt:"Causa: o gelo sob você quebrou",newRecord:"🏆 Novo recorde!",restartHint:"Pressione Espaço para jogar de novo",bestScore:"Recorde",bestTime:"Sobrevivência máx.",start:"▶ Jogar",tutorial:"📖 Como jogar",settings:"⚙ Configurações",close:"Fechar",sound:"Som",paused:"Pausado",resume:"▶ Continuar",again:"Jogar de novo",home:"Início",fell:"Você caiu na água!",survival:"Sobrevivência",fishGot:"Peixes",stages:["Mar calmo","Derretendo rápido","Gelo escorregadio","Ondas","Nevasca"],freezeLeft:"❄ Derretimento pausado",frozenBanner:"❄ Cristal! Derretimento pausado 5s",ringBanner:"🛟 A boia te salvou!",waveBanner:"🌊 Onda a caminho!",blizzardBanner:"🌨 Nevasca!",tut:["<b>Objetivo</b>: Sobreviva no gelo derretendo e colete peixes. O gelo sob você derrete 3× mais rápido.","<b>Controles</b>: Setas/WASD, deslize, toque num bloco vizinho ou use o direcional.","<b>Gelo escorregadio</b>: Você desliza e para na água ou na borda, sem cair.","<b>Risco e recompensa</b>: Peixes em gelo quase quebrando valem mais. O peixe dourado só aparece lá!","<b>Itens</b>: ❄ O cristal pausa o derretimento por 5s; 🛟 a boia cancela uma queda."],legend:["Seguro 100%","Rachado 60%","Grave 25%","Colapsando 5%","Escorregadio","Água","Recongelando"],diffT:"Dificuldade com o tempo",diff:[["0:00","Mar calmo"],["0:30","Derretendo rápido"],["1:00","Gelo escorregadio"],["1:30","Ondas empurram"],["2:00","Nevasca, pouca visão"]]}
+zh:{subtitle:"極冰求生",tagline:"冰終將融化，你能活多久？",goal:"在融化的浮冰上活下去，收集魚類得分！",deathWater:"死因：踩入水洞",deathMelt:"死因：腳下的冰碎了",newRecord:"🏆 新紀錄！",restartHint:"按空白鍵再來一局",bestScore:"最高分數",bestTime:"最長生存",score:"分數",breakdownFish:"魚類得分",breakdownCombo:"Combo 得分",breakdownSurvival:"生存得分",nextStage:"下一難度階段",finalStage:"最終階段",controls:"操作方式",controlsText:"方向鍵 / WASD、滑動、點擊相鄰浮冰，或下方方向鍵移動；Esc / P 暫停。",start:"▶ 開始遊戲",tutorial:"📖 遊戲教學",settings:"⚙ 遊戲設定",close:"關閉",sound:"音效",paused:"暫停",resume:"▶ 繼續遊戲",again:"再來一局",home:"回主畫面",fell:"落水了！",survival:"生存時間",fishGot:"收集魚類",stages:["風平浪靜","融化加快","滑溜浮冰出現","海浪來襲","暴風雪"],freezeLeft:"❄ 融化暫停",frozenBanner:"❄ 冰凍水晶！融化暫停 5 秒",ringBanner:"🛟 救生圈救了你！",waveBanner:"🌊 海浪來襲！",blizzardBanner:"🌨 暴風雪！",tut:["<b>目標</b>：在不斷融化的浮冰上生存，收集魚類。站立的浮冰融化速度是自然融化的 2.5 倍，別停太久！","<b>操作</b>：方向鍵 / WASD、滑動、點擊相鄰浮冰，或下方方向鍵。主動跳進海水或站的冰融化就會落水。","<b>滑溜浮冰</b>：踩上後沿移動方向滑行，遇到海水或邊界會停在最後一塊冰上，滑行不會落水；但若你主動移動或點擊相鄰的海水，仍會落水。","<b>風險獎勵</b>：越接近崩塌的浮冰，上面的魚越值錢。黃金魚只出現在危險的冰上！連續踏上不同浮冰還有 Combo 加分。","<b>道具</b>：❄ 冰凍水晶暫停融化 5 秒；🛟 救生圈抵銷一次落水。","<b>計分</b>：一般魚 50-150 分、黃金魚 300-600 分（冰越危險分數越高）；生存每秒 +6 分。Combo 以連續踏上新的浮冰計算，不是以吃魚計算：第 3 塊新浮冰起 +5 分，之後每多一塊依序 +10、+15…（單次上限 50 分），踩回近期踏過的浮冰會重置。"],legend:["安全 100%","輕微龜裂 60%","嚴重龜裂 25%","即將崩塌 5%","滑溜浮冰","海水","重新結冰"],diffT:"難度隨時間增加",diff:[["0:00","風平浪靜"],["0:30","融化加快"],["1:00","滑溜浮冰出現"],["1:30","海浪推動浮冰"],["2:00","暴風雪、視野縮小"]]},
+en:{subtitle:"Frostbound Survivor",tagline:"The ice won't last. Will you?",goal:"Survive on the melting ice and collect fish to score!",deathWater:"Cause: stepped into water",deathMelt:"Cause: the ice under you broke",newRecord:"🏆 New record!",restartHint:"Press Space to play again",bestScore:"Best Score",bestTime:"Longest Survival",score:"Score",breakdownFish:"Fish score",breakdownCombo:"Combo score",breakdownSurvival:"Survival score",nextStage:"Next Stage",finalStage:"Final stage",controls:"Controls",controlsText:"Arrow keys / WASD, swipe, tap an adjacent tile, or use the D-pad. Esc / P pauses.",start:"▶ Start",tutorial:"📖 How to Play",settings:"⚙ Settings",close:"Close",sound:"Sound",paused:"Paused",resume:"▶ Resume",again:"Play Again",home:"Home",fell:"You fell in!",survival:"Survival",fishGot:"Fish",stages:["Calm Seas","Melting Faster","Slippery Ice","Waves","Blizzard"],freezeLeft:"❄ Melt paused",frozenBanner:"❄ Crystal! Melting paused 5s",ringBanner:"🛟 The lifebuoy saved you!",waveBanner:"🌊 Wave incoming!",blizzardBanner:"🌨 Blizzard!",tut:["<b>Goal</b>: Survive on melting ice and collect fish. Ice under you melts 2.5× faster — keep moving!","<b>Controls</b>: Arrow keys / WASD, swipe, tap an adjacent tile, or the D-pad. Jumping into water or standing on melted ice ends the run.","<b>Slippery ice</b>: You slide in your direction and stop at the water's edge or the border — sliding won't make you fall. But deliberately moving or tapping into adjacent water still makes you fall.","<b>Risk & reward</b>: Fish on crumbling ice are worth more. Golden fish only appear on dangerous ice! Step on different tiles for Combo points.","<b>Items</b>: ❄ Crystal pauses melting for 5s; 🛟 Lifebuoy cancels one fall.","<b>Scoring</b>: Regular fish 50-150 pts, golden fish 300-600 pts (more on dangerous ice); survival +6 pts per second. Combo counts landing on new tiles, not collecting fish: from the 3rd new tile +5 pts, then +10, +15... (max 50 per landing), and stepping back onto a recent tile resets it."],legend:["Safe 100%","Cracked 60%","Severe 25%","Collapsing 5%","Slippery","Water","Refreezing"],diffT:"Difficulty over time",diff:[["0:00","Calm seas"],["0:30","Melting faster"],["1:00","Slippery ice appears"],["1:30","Waves push the ice"],["2:00","Blizzard, low visibility"]]},
+ja:{subtitle:"極冰求生",tagline:"氷はいつか溶ける。あなたはどれだけ生き延びられる？",goal:"溶ける氷の上で生き延び、魚を集めて得点しよう！",deathWater:"原因：水に落ちた",deathMelt:"原因：足元の氷が割れた",newRecord:"🏆 新記録！",restartHint:"スペースキーでもう一度",bestScore:"最高スコア",bestTime:"最長生存",score:"スコア",breakdownFish:"魚の得点",breakdownCombo:"コンボ得点",breakdownSurvival:"生存得点",nextStage:"次の難易度",finalStage:"最終段階",controls:"操作",controlsText:"方向キー/WASD、スワイプ、隣の氷をタップ、または方向ボタン。Esc/Pで一時停止。",start:"▶ スタート",tutorial:"📖 遊び方",settings:"⚙ 設定",close:"閉じる",sound:"サウンド",paused:"一時停止",resume:"▶ 再開",again:"もう一度",home:"ホームへ",fell:"落ちた！",survival:"生存時間",fishGot:"魚",stages:["穏やかな海","融解加速","滑る氷","波","吹雪"],freezeLeft:"❄ 融解停止",frozenBanner:"❄ クリスタル！融解5秒停止",ringBanner:"🛟 浮き輪に救われた！",waveBanner:"🌊 波が来る！",blizzardBanner:"🌨 吹雪！",tut:["<b>目標</b>：溶ける氷の上で生き延び、魚を集めよう。立っている氷は2.5倍速く溶ける！","<b>操作</b>：方向キー/WASD、スワイプ、隣の氷をタップ、または方向ボタン。","<b>滑る氷</b>：進行方向に滑り、水際や端で止まる。滑って落ちることはない。ただし自分で隣の水へ移動・タップすると落ちる。","<b>リスクと報酬</b>：崩れかけの氷の魚ほど高得点。金の魚は危険な氷にだけ！","<b>アイテム</b>：❄ クリスタルは融解を5秒停止、🛟 浮き輪は落下を1回防ぐ。","<b>得点</b>：通常の魚は50-150点、金の魚は300-600点（危険な氷ほど高得点）、生存は毎秒+6点。コンボは魚の数ではなく、新しい氷に続けて乗ることで数えます。3枚目の新しい氷から+5点、次は+10、+15…（1回最大50点）。最近乗った氷に戻るとリセットされます。"],legend:["安全 100%","ひび 60%","深刻 25%","崩壊寸前 5%","滑る氷","海水","再凍結"],diffT:"時間で難易度上昇",diff:[["0:00","穏やかな海"],["0:30","融解加速"],["1:00","滑る氷が出現"],["1:30","波が氷を押す"],["2:00","吹雪・視界低下"]]},
+ko:{subtitle:"극빙 생존",tagline:"얼음은 결국 녹습니다. 당신은 얼마나 버틸 수 있나요?",goal:"녹는 얼음 위에서 살아남고 물고기를 모아 점수를 얻으세요!",deathWater:"원인: 물에 빠졌어요",deathMelt:"원인: 발밑 얼음이 깨졌어요",newRecord:"🏆 새 기록!",restartHint:"스페이스바를 눌러 다시 하기",bestScore:"최고 점수",bestTime:"최장 생존",score:"점수",breakdownFish:"물고기 점수",breakdownCombo:"콤보 점수",breakdownSurvival:"생존 점수",nextStage:"다음 난이도 단계",finalStage:"최종 단계",controls:"조작",controlsText:"방향키/WASD, 스와이프, 옆 얼음 탭, 또는 방향 버튼. Esc/P 일시정지.",start:"▶ 시작하기",tutorial:"📖 게임 방법",settings:"⚙ 설정",close:"닫기",sound:"사운드",paused:"일시정지",resume:"▶ 계속하기",again:"다시 하기",home:"홈으로",fell:"물에 빠졌어요!",survival:"생존 시간",fishGot:"물고기",stages:["잔잔한 바다","녹는 속도 증가","미끄러운 얼음","파도","눈보라"],freezeLeft:"❄ 녹음 정지",frozenBanner:"❄ 크리스탈! 5초간 녹음 정지",ringBanner:"🛟 구명튜브가 살렸어요!",waveBanner:"🌊 파도가 옵니다!",blizzardBanner:"🌨 눈보라!",tut:["<b>목표</b>: 녹는 얼음 위에서 생존하며 물고기를 모으세요. 서 있는 얼음은 2.5배 빨리 녹아요!","<b>조작</b>: 방향키/WASD, 스와이프, 옆 얼음 탭, 또는 방향 버튼.","<b>미끄러운 얼음</b>: 이동 방향으로 미끄러져 물 가장자리나 경계에서 멈춰요. 미끄러져서 빠지지는 않지만, 직접 옆 물로 이동하거나 탭하면 빠져요.","<b>위험과 보상</b>: 무너지기 직전 얼음의 물고기가 더 비싸요. 황금 물고기는 위험한 얼음에만!","<b>아이템</b>: ❄ 크리스탈은 녹음을 5초 멈추고, 🛟 구명튜브는 낙하를 1회 막아요.","<b>점수</b>: 일반 물고기 50-150점, 황금 물고기 300-600점(위험한 얼음일수록 높음), 생존은 초당 +6점. 콤보는 물고기가 아니라 새로운 얼음에 연속으로 착지한 횟수로 셉니다. 3번째 새 얼음부터 +5점, 이후 +10, +15…(한 번에 최대 50점)이며, 최근 밟은 얼음으로 돌아가면 초기화됩니다."],legend:["안전 100%","균열 60%","심각 25%","붕괴 직전 5%","미끄러움","바다","다시 어는 중"],diffT:"시간에 따른 난이도",diff:[["0:00","잔잔한 바다"],["0:30","녹는 속도 증가"],["1:00","미끄러운 얼음 등장"],["1:30","파도가 얼음을 밀어요"],["2:00","눈보라, 시야 감소"]]},
+es:{subtitle:"Superviviente del hielo",tagline:"El hielo no durará. ¿Y tú?",goal:"¡Sobrevive en el hielo que se derrite y recoge peces para puntuar!",deathWater:"Causa: caíste al agua",deathMelt:"Causa: el hielo bajo ti se rompió",newRecord:"🏆 ¡Nuevo récord!",restartHint:"Pulsa Espacio para jugar otra vez",bestScore:"Récord",bestTime:"Supervivencia máx.",score:"Puntos",breakdownFish:"Puntos por peces",breakdownCombo:"Puntos de combo",breakdownSurvival:"Puntos de supervivencia",nextStage:"Siguiente etapa",finalStage:"Etapa final",controls:"Controles",controlsText:"Flechas/WASD, desliza, toca un bloque vecino o usa el mando. Esc/P pausa.",start:"▶ Jugar",tutorial:"📖 Cómo jugar",settings:"⚙ Ajustes",close:"Cerrar",sound:"Sonido",paused:"Pausa",resume:"▶ Continuar",again:"Jugar otra vez",home:"Inicio",fell:"¡Caíste al agua!",survival:"Supervivencia",fishGot:"Peces",stages:["Mar en calma","Deshielo rápido","Hielo resbaladizo","Olas","Ventisca"],freezeLeft:"❄ Deshielo pausado",frozenBanner:"❄ ¡Cristal! Deshielo pausado 5s",ringBanner:"🛟 ¡El salvavidas te salvó!",waveBanner:"🌊 ¡Viene una ola!",blizzardBanner:"🌨 ¡Ventisca!",tut:["<b>Objetivo</b>: Sobrevive en el hielo que se derrite y recoge peces. El hielo bajo ti se derrite 2.5× más rápido.","<b>Controles</b>: Flechas/WASD, desliza, toca un bloque vecino o usa el mando.","<b>Hielo resbaladizo</b>: Te deslizas y paras en el borde del agua o del tablero, sin caer al deslizarte. Pero moverte o tocar deliberadamente el agua adyacente sí te hace caer.","<b>Riesgo y recompensa</b>: Los peces en hielo a punto de romperse valen más. ¡El pez dorado solo aparece ahí!","<b>Objetos</b>: ❄ El cristal pausa el deshielo 5s; 🛟 el salvavidas cancela una caída.","<b>Puntuación</b>: Peces normales 50-150 pts, pez dorado 300-600 pts (más en hielo peligroso); supervivencia +6 pts por segundo. El combo cuenta aterrizar en bloques nuevos, no recoger peces: desde el 3.er bloque nuevo +5 pts, luego +10, +15... (máx. 50 por aterrizaje), y volver a un bloque reciente lo reinicia."],legend:["Seguro 100%","Agrietado 60%","Grave 25%","Colapsando 5%","Resbaladizo","Agua","Recongelando"],diffT:"Dificultad con el tiempo",diff:[["0:00","Mar en calma"],["0:30","Deshielo rápido"],["1:00","Hielo resbaladizo"],["1:30","Las olas empujan"],["2:00","Ventisca, poca visión"]]},
+pt:{subtitle:"Sobrevivente do gelo",tagline:"O gelo não vai durar. E você?",goal:"Sobreviva no gelo derretendo e colete peixes para pontuar!",deathWater:"Causa: você caiu na água",deathMelt:"Causa: o gelo sob você quebrou",newRecord:"🏆 Novo recorde!",restartHint:"Pressione Espaço para jogar de novo",bestScore:"Recorde",bestTime:"Sobrevivência máx.",score:"Pontos",breakdownFish:"Pontos de peixes",breakdownCombo:"Pontos de combo",breakdownSurvival:"Pontos de sobrevivência",nextStage:"Próxima etapa",finalStage:"Etapa final",controls:"Controles",controlsText:"Setas/WASD, deslize, toque num bloco vizinho ou use o direcional. Esc/P pausa.",start:"▶ Jogar",tutorial:"📖 Como jogar",settings:"⚙ Configurações",close:"Fechar",sound:"Som",paused:"Pausado",resume:"▶ Continuar",again:"Jogar de novo",home:"Início",fell:"Você caiu na água!",survival:"Sobrevivência",fishGot:"Peixes",stages:["Mar calmo","Derretendo rápido","Gelo escorregadio","Ondas","Nevasca"],freezeLeft:"❄ Derretimento pausado",frozenBanner:"❄ Cristal! Derretimento pausado 5s",ringBanner:"🛟 A boia te salvou!",waveBanner:"🌊 Onda a caminho!",blizzardBanner:"🌨 Nevasca!",tut:["<b>Objetivo</b>: Sobreviva no gelo derretendo e colete peixes. O gelo sob você derrete 2.5× mais rápido.","<b>Controles</b>: Setas/WASD, deslize, toque num bloco vizinho ou use o direcional.","<b>Gelo escorregadio</b>: Você desliza e para na borda da água ou do tabuleiro, sem cair ao deslizar. Mas mover-se ou tocar deliberadamente na água adjacente faz você cair.","<b>Risco e recompensa</b>: Peixes em gelo quase quebrando valem mais. O peixe dourado só aparece lá!","<b>Itens</b>: ❄ O cristal pausa o derretimento por 5s; 🛟 a boia cancela uma queda.","<b>Pontuação</b>: Peixes comuns 50-150 pts, peixe dourado 300-600 pts (mais no gelo perigoso); sobrevivência +6 pts por segundo. O combo conta pousar em blocos novos, não coletar peixes: a partir do 3º bloco novo +5 pts, depois +10, +15... (máx. 50 por pouso), e voltar a um bloco recente reinicia."],legend:["Seguro 100%","Rachado 60%","Grave 25%","Colapsando 5%","Escorregadio","Água","Recongelando"],diffT:"Dificuldade com o tempo",diff:[["0:00","Mar calmo"],["0:30","Derretendo rápido"],["1:00","Gelo escorregadio"],["1:30","Ondas empurram"],["2:00","Nevasca, pouca visão"]]}
 };
 let lang=YT.language()||YT.get("ice-island-lang","zh"); if(!I18N[lang])lang="zh";
 let muted=YT.get("ice-island-muted","0")==="1"||YT.get("ice-island-muted",false)===true;
-let ytMuted=YT.audioEnabled===false;
+let ytMuted=false,ytPaused=false;
 let bestScore=+YT.get("ice-island-best-score",0)||0;
 let bestTime=+YT.get("ice-island-best-time",0)||0;
-YT.onAudio(enabled=>{ytMuted=!enabled;if(ytMuted)silenceAudio();});
+YT.onAudio(enabled=>{ytMuted=!enabled;});
+YT.onPause(()=>{if(phase==="playing"){ytPaused=true;pauseGame();}});
+YT.onResume(()=>{if(ytPaused){ytPaused=false;resumeGame();}});
 YT.onData(()=>{bestScore=Math.max(bestScore,+YT.get("ice-island-best-score",0)||0);
  bestTime=Math.max(bestTime,+YT.get("ice-island-best-time",0)||0);
  const yl=YT.language();if(yl&&I18N[yl])lang=yl;
@@ -307,18 +332,12 @@ function pengSVG(expr,flip){
  +'<path d="M24 52 Q12 72 20 88 Q30 72 30 56Z" fill="#141c28"/>'
  +'<ellipse cx="38" cy="96" rx="10" ry="4" fill="#f59b23"/><ellipse cx="62" cy="96" rx="10" ry="4" fill="#f59b23"/></svg>'}
 /* ---------- audio ---------- */
-let AC=null;const activeTones=new Set();
-function silenceAudio(){
- for(const o of activeTones){try{o.stop();o.disconnect();}catch(e){}}
- activeTones.clear();
-}
-function tone(f0,f1,dur,type,gain,delay){if(muted||ytMuted||YT.hostPaused)return;try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();if(AC.state==="suspended")AC.resume();
+let AC=null;
+function tone(f0,f1,dur,type,gain,delay){if(muted||ytMuted)return;try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();if(AC.state==="suspended")AC.resume();
 const t=AC.currentTime+(delay||0),o=AC.createOscillator(),g=AC.createGain();o.type=type||"sine";
 o.frequency.setValueAtTime(f0,t);if(f1&&f1!==f0)o.frequency.exponentialRampToValueAtTime(f1,t+dur);
 g.gain.setValueAtTime(gain||.05,t);g.gain.exponentialRampToValueAtTime(.0001,t+dur);
-o.connect(g);g.connect(AC.destination);activeTones.add(o);
- o.onended=()=>{activeTones.delete(o);o.disconnect();g.disconnect();};
- o.start(t);o.stop(t+dur+.02)}catch(e){}}
+o.connect(g);g.connect(AC.destination);o.start(t);o.stop(t+dur+.02)}catch(e){}}
 const SFX={move:()=>tone(520,520,.06,"sine",.03),slide:()=>tone(700,980,.16,"sine",.04),
 fish:()=>{tone(880,880,.09,"sine",.05);tone(1174,1174,.13,"sine",.05,.07)},
 golden:()=>[880,1108,1318].forEach((f,i)=>tone(f,f,.16,"sine",.05,i*.08)),
@@ -326,31 +345,32 @@ crystal:()=>{tone(1568,1568,.14,"triangle",.05);tone(2093,2093,.2,"triangle",.05
 ring:()=>{tone(659,659,.13,"sine",.05);tone(988,988,.2,"sine",.05,.1)},
 splash:()=>tone(320,180,.4,"sine",.06),wave:()=>tone(196,196,.35,"triangle",.06),
 crack:()=>[1400,900,620].forEach((f,i)=>tone(f,f,.05,"square",.025,i*.06)),
+invalid:()=>tone(165,110,.14,"triangle",.06),
 over:()=>[392,330,262].forEach((f,i)=>tone(f,f,.28,"triangle",.05,i*.18))};
 /* ---------- game state ---------- */
 const N=7,idx=(x,y)=>y*N+x;
-let tiles=[],phase="ready",px=3,py=3,face=1,time=0,score=0,fishCount=0,combo=0,comboTimer=0,recent=[];
+let tiles=[],phase="ready",px=3,py=3,face=1,time=0,score=0,fishScore=0,comboScore=0,survivalScore=0,fishCount=0,combo=0,comboTimer=0,recent=[];
 let path=null,buffered=null,falling=0,fallCell=null,freezeUntil=-1,hasRing=false;
-let fishTimer=0,goldenTimer=rand(10,16),crystalTimer=rand(6,9),ringTimer=rand(30,45);
+let fishTimer=0,goldenTimer=rand(10,16),crystalTimer=rand(5,8),ringTimer=rand(9,13);
 let waveTimer=96,waveWarn=null,collapseTimer=126,stageIdx=-1,crackWarned=false,happyUntil=0,lastInputAt=0;
-let deathCause="melt",overAt=0,adAt=null;
+let deathCause="melt",overAt=0;
 let pengX=3,pengY=3; // visual position in cells
-function band(t){if(t<30)return{dur:100,regen:3,melt:1.5};if(t<60)return{dur:90,regen:4,melt:2.0};
-if(t<120)return{dur:80,regen:5,melt:3.1};if(t<180)return{dur:65,regen:6,melt:3.9};
-if(t<300)return{dur:50,regen:7,melt:4.9};return{dur:40,regen:8,melt:6.0}}
+function band(t){if(t<30)return{dur:100,regen:3,melt:1.2};if(t<60)return{dur:90,regen:4,melt:1.6};
+if(t<120)return{dur:80,regen:5,melt:2.4};if(t<180)return{dur:65,regen:6,melt:3.12};
+if(t<300)return{dur:50,regen:7,melt:3.92};return{dur:40,regen:8,melt:4.8}}
 function stageOf(t){return t<30?0:t<60?1:t<90?2:t<120?3:4}
 function newTile(){return{state:"ice",hp:100,maxHp:100,slippery:false,item:null,steps:0,freezeLeft:0,freezeTotal:1.6,waterAge:0,sig:""}}
 function slipperyChance(){return time>=60?Math.min(.16+time/900,.3):0}
 function resetGame(){
- tiles=[];for(let i=0;i<49;i++){const t=newTile();t.hp=100*rand(.55,1);tiles.push(t)}
+ tiles=[];for(let i=0;i<49;i++){const t=newTile();t.hp=100*rand(.70,1);tiles.push(t)}
  px=3;py=3;pengX=3;pengY=3;face=1;
  for(let y=2;y<=4;y++)for(let x=2;x<=4;x++){const t=tiles[idx(x,y)];t.state="ice";t.hp=100;t.maxHp=100;t.slippery=false;t.item=null;t.steps=0}
  let dug=0,guard=0;
  while(dug<2&&guard++<500){const x=Math.floor(rand(0,7)),y=Math.floor(rand(0,7));
   if(Math.abs(x-3)<=1&&Math.abs(y-3)<=1)continue;const t=tiles[idx(x,y)];if(t.state!=="ice")continue;
   t.state="water";t.hp=0;t.waterAge=rand(0,1.5);dug++}
- time=0;score=0;fishCount=0;combo=0;comboTimer=0;recent=[[3,3]];path=null;buffered=null;falling=0;
- freezeUntil=-1;hasRing=false;fishTimer=0;goldenTimer=rand(10,16);if(Math.random()<.5){crystalTimer=rand(6,9);ringTimer=rand(30,45)}else{ringTimer=rand(6,9);crystalTimer=rand(22,34)}
+ time=0;score=0;fishScore=0;comboScore=0;survivalScore=0;fishCount=0;combo=0;comboTimer=0;recent=[[3,3]];path=null;buffered=null;falling=0;
+ freezeUntil=-1;hasRing=false;fishTimer=0;goldenTimer=rand(10,16);crystalTimer=rand(5,8);ringTimer=rand(9,13); // crystal + lifebuoy both early; lifebuoy spawns by 15s (1s retry if spawn fails)
  waveTimer=96;waveWarn=null;collapseTimer=126;stageIdx=-1;crackWarned=false;
  for(let i=0;i<4;i++)spawnFish();
  buildBoard();updateHUD(true);
@@ -449,12 +469,12 @@ function floatText(cx,cy,txt,color,size,sub){
   {transform:"translate(-50%,-90%) scale(1.12)",opacity:1,offset:.25},
   {transform:"translate(-50%,-190%) scale(1)",opacity:0}],{duration:1100,easing:"ease-out"})
   .onfinish=()=>d.remove()}
-let bannerUntil=null;
+let bannerTO=null;
 function banner(txt,ms){const b=$("bannerTxt");b.textContent=txt;b.classList.add("show");
- bannerUntil=visualTs+(ms||2000);}
+ clearTimeout(bannerTO);bannerTO=setTimeout(()=>b.classList.remove("show"),ms||2000)}
 /* ---------- movement ---------- */
 function tryMove(dx,dy){
- if(YT.hostPaused||phase!=="playing"||falling)return;
+ if(phase!=="playing"||falling)return;
  if(path){buffered=[dx,dy];return}
  const nx=px+dx,ny=py+dy;
  if(nx<0||nx>6||ny<0||ny>6)return;
@@ -483,7 +503,7 @@ function collect(x,y){
  if(kind==="fish"||kind==="golden"){
   const mult=kind==="fish"?1+(1-r)*2:1+(1-r);
   const val=Math.round((kind==="fish"?50:300)*mult);
-  score+=val;fishCount++;happyUntil=visualTs+700;
+  score+=val;fishScore+=val;fishCount++;happyUntil=performance.now()+700;
   const risk=(kind==="fish"&&r<=.25)||(kind==="golden"&&r<=.40);
   if(risk)floatText(x,y,"+"+fmtN(val),"#ffd95e",34,"RISK BONUS ×"+mult.toFixed(1));
   else floatText(x,y,"+"+val,kind==="golden"?"#ffd95e":"#ffffff",22);
@@ -499,7 +519,7 @@ function collect(x,y){
 function comboLand(x,y){
  const seen=recent.some(c=>c[0]===x&&c[1]===y);
  if(seen)combo=0;else{combo++;
-  if(combo>=3){const bonus=Math.min(50,(combo-2)*5);score+=bonus;
+  if(combo>=3){const bonus=Math.min(50,(combo-2)*5);score+=bonus;comboScore+=bonus;
    floatText(x,y,"+"+bonus,"#7dffb0",20,"Combo ×"+combo)}}
  recent.push([x,y]);if(recent.length>8)recent.shift();
  comboTimer=2.5;
@@ -535,14 +555,17 @@ function resolveFall(){
  gameOver();
 }
 function gameOver(){
- phase="over";overAt=visualTs;SFX.over();
+ phase="over";overAt=performance.now();SFX.over();
  const finalScore=Math.floor(score),finalTime=Math.floor(time);
  const isNewRecord=finalScore>bestScore||finalTime>bestTime;
  bestScore=Math.max(bestScore,finalScore);bestTime=Math.max(bestTime,finalTime);
  YT.set("ice-island-best-score",bestScore);
  YT.set("ice-island-best-time",bestTime);
- YT.sendScore(bestScore);adAt=YT.recordGameOver()?overAt+800:null;
+ YT.sendScore(bestScore);YT.maybeInterstitial();
  $("ovScore").textContent=fmtN(finalScore);$("ovTime").textContent=fmtT(finalTime);$("ovFish").textContent=fishCount;
+ const bdParts=[Math.floor(fishScore),Math.floor(comboScore),Math.floor(survivalScore)];
+ bdParts[2]+=finalScore-(bdParts[0]+bdParts[1]+bdParts[2]); // absorb rounding so parts sum exactly to total
+ $("bdFish").textContent=fmtN(bdParts[0]);$("bdCombo").textContent=fmtN(bdParts[1]);$("bdSurvival").textContent=fmtN(bdParts[2]);
  $("deathCause").textContent=deathCause==="water"?T().deathWater:T().deathMelt;
  $("newRecord").textContent=isNewRecord?T().newRecord:"";
  $("restartHint").textContent=T().restartHint;
@@ -572,7 +595,7 @@ function guarantee(){
  }
 }
 function simulate(dt){
- time+=dt;score+=6*dt;
+ time+=dt;score+=6*dt;survivalScore+=6*dt;
  const b=band(time),frozen=time<freezeUntil;
  const st=stageOf(time);
  if(st!==stageIdx){stageIdx=st;$("stagePill").textContent=T().stages[st];
@@ -582,7 +605,7 @@ function simulate(dt){
  for(let y=0;y<7;y++)for(let x=0;x<7;x++){const t=tiles[idx(x,y)];
   if(t.state==="ice"){
    if(!frozen&&!falling){
-    const standing=(x===px&&y===py&&!path)?3:1;
+    const standing=(x===px&&y===py&&!path)?2.5:1;
     const wear=1+.3*Math.min(t.steps,6);
     t.hp-=b.melt*dt*standing*wear;
     if(t.hp<=0){t.state="water";t.hp=0;t.item=null;t.slippery=false;t.steps=0;t.waterAge=0;
@@ -681,6 +704,18 @@ function iceChips(x,y){
    {duration:380,easing:"ease-out"}).onfinish=()=>d.remove()}
 }
 /* ---------- HUD / screens ---------- */
+let sideCache="";
+function updateSidebar(){
+ const el=$("sideNextStage");if(!el)return;
+ const steps=[[30,1],[60,2],[90,3],[120,4]];
+ const nx=steps.find(st=>time<st[0]);
+ const stageTxt=nx?fmtT(nx[0])+" · "+T().stages[nx[1]]:T().finalStage+" · "+T().stages[4];
+ const key=[bestScore,bestTime,lang,stageTxt].join("|");
+ if(key===sideCache)return;sideCache=key;
+ $("sideBestScore").textContent=fmtN(bestScore);
+ $("sideBestTime").textContent=fmtT(bestTime);
+ el.textContent=stageTxt;
+}
 function updateHUD(force){
  $("scoreVal").textContent=fmtN(score);
  $("timer").textContent=fmtT(time);
@@ -692,11 +727,14 @@ function updateHUD(force){
  else{fp.style.visibility="hidden";boardEl.classList.remove("frozen")}
  $("ringPill").style.visibility=hasRing?"visible":"hidden";
  if(force)$("stagePill").textContent=T().stages[stageOf(time)];
+ updateSidebar();
 }
 function show(id){["scrHome","scrGame","scrOver"].forEach(s=>$(s).classList.toggle("on",s===id))}
-function startGame(){if(YT.hostPaused)return;adAt=null;resetGame();phase="playing";show("scrGame");layoutPenguin();}
-function pauseGame(){if(YT.hostPaused||phase!=="playing")return;phase="paused";$("ovPause").classList.add("on")}
-function resumeGame(){if(YT.hostPaused||phase!=="paused")return;phase="playing";$("ovPause").classList.remove("on")}
+function startGame(){resetGame();phase="playing";show("scrGame");
+ requestAnimationFrame(()=>{buildBoard();layoutPenguin()})}
+function subOverlayOpen(){return $("ovTut").classList.contains("on")||$("ovSet").classList.contains("on")}
+function pauseGame(){if(phase!=="playing")return;phase="paused";$("ovPause").classList.add("on")}
+function resumeGame(){if(phase!=="paused"||subOverlayOpen())return;phase="playing";$("ovPause").classList.remove("on")}
 /* ---------- snow ---------- */
 const snowEl=$("snow");let snowFlakes=[];
 for(let i=0;i<36;i++){const f=document.createElement("i");
@@ -710,36 +748,11 @@ function renderSnow(dt,now){
   f.el.style.transform="translate("+(f.x*r.width+Math.sin(now/700+f.ph)*14)+"px,"+(f.y*r.height)+"px)"});
 }
 /* ---------- main loop ---------- */
-// Host suspension is independent of the player's ready/playing/paused/over phase.
-let lastTs=null,lastExpr="",visualTs=0,rafId=null;
-let hostAnimations=[];
-function scheduleFrame(){if(!YT.hostPaused&&rafId===null)rafId=requestAnimationFrame(loop);}
-function suspendHost(){
- if(rafId!==null){cancelAnimationFrame(rafId);rafId=null;}
- lastTs=null;ptrStart=null;ptrFired=false;
- ["app","ovPause","ovTut","ovSet"].forEach(id=>$(id).inert=true);
- silenceAudio();
- if(AC)AC.suspend().catch(()=>{});
- hostAnimations=(document.getAnimations?document.getAnimations():[]).filter(a=>a.playState==="running"||a.pending);
- hostAnimations.forEach(a=>a.pause());
-}
-function resumeHost(){
- ["app","ovPause","ovTut","ovSet"].forEach(id=>$(id).inert=false);
- hostAnimations.forEach(a=>{if(a.playState==="paused"&&a.effect)a.play();});
- hostAnimations=[];lastTs=null;scheduleFrame();
-}
+let lastTs=0,lastExpr="";
 function loop(ts){
- rafId=null;
- if(YT.hostPaused)return;
- const dt=lastTs===null?0:Math.min(.05,Math.max(0,(ts-lastTs)/1000));lastTs=ts;
- visualTs+=dt*1000;
- YT.firstFrameReady();YT.gameReady();
- if(bannerUntil!==null&&visualTs>=bannerUntil){bannerUntil=null;$("bannerTxt").classList.remove("show");}
- if(adAt!==null&&visualTs>=adAt){adAt=null;if(phase==="over")YT.requestInterstitial();}
- if(YT.hostPaused)return;
- ts=visualTs;
+ requestAnimationFrame(loop);YT.firstFrameReady();YT.gameReady();
+ const dt=Math.min(.05,(ts-lastTs)/1000||0);lastTs=ts;
  if(phase==="playing")simulate(dt);
- if(YT.hostPaused)return;
  if(phase==="playing"||phase==="paused"){
   renderTiles();layoutPenguin();renderSnow(dt,ts);
   // penguin expression & body motion
@@ -759,24 +772,36 @@ function loop(ts){
   else{const br=1+Math.sin(ts/900)*.022;
    body.style.transform="scaleY("+br+")"}
  }
- scheduleFrame();
 }
+requestAnimationFrame(loop);
 /* ---------- input ---------- */
 let ptrStart=null,ptrFired=false;
+function invalidTap(cx,cy){
+ SFX.invalid();
+ const g=boardGeom(),d=document.createElement("div");d.className="invalidFlash";
+ if(cx>=0&&cx<7&&cy>=0&&cy<7){
+  d.style.left=(g.pad+cx*(g.cell+g.gap))+"px";d.style.top=(g.pad+cy*(g.cell+g.gap))+"px";
+  d.style.width=g.cell+"px";d.style.height=g.cell+"px";
+ }else{ // out of bounds: flash the whole board edge
+  d.style.left="0px";d.style.top="0px";d.style.width=g.r.width+"px";d.style.height=g.r.height+"px";
+ }
+ $("floats").appendChild(d);setTimeout(()=>d.remove(),340);
+}
 boardEl.addEventListener("pointerdown",e=>{
- if(YT.hostPaused||phase!=="playing")return;
  ptrStart={x:e.clientX,y:e.clientY};ptrFired=false;
+ try{boardEl.setPointerCapture(e.pointerId)}catch(err){}
  const now=performance.now();
  if(now-lastInputAt<30)return;
  // tap adjacent tile
  const r=boardEl.getBoundingClientRect(),g=boardGeom();
  const cx=Math.floor((e.clientX-r.left-g.pad)/(g.cell+g.gap));
  const cy=Math.floor((e.clientY-r.top-g.pad)/(g.cell+g.gap));
+ ptrStart.cx=cx;ptrStart.cy=cy;
  if(Math.abs(cx-px)+Math.abs(cy-py)===1){
   lastInputAt=now;ptrFired=true;tryMove(cx-px,cy-py)}
 });
 boardEl.addEventListener("pointermove",e=>{
- if(YT.hostPaused||phase!=="playing"||!ptrStart||ptrFired)return;
+ if(!ptrStart||ptrFired)return;
  const dx=e.clientX-ptrStart.x,dy=e.clientY-ptrStart.y;
  if(Math.max(Math.abs(dx),Math.abs(dy))<24)return;
  const now=performance.now();if(now-lastInputAt<30)return;
@@ -784,21 +809,29 @@ boardEl.addEventListener("pointermove",e=>{
  if(Math.abs(dx)>=Math.abs(dy))tryMove(dx>0?1:-1,0);else tryMove(0,dy>0?1:-1);
  ptrStart=null; // one move per gesture; lift and swipe again for the next step
 });
-boardEl.addEventListener("pointerup",()=>{ptrStart=null});
+boardEl.addEventListener("pointerup",e=>{
+ // A tap that was not an adjacent move and did not become a swipe is invalid:
+ // diagonal / far / self / out-of-bounds. Deferred to pointerup so a swipe
+ // starting on such a tile still works and gets no false feedback.
+ if(ptrStart&&!ptrFired&&phase==="playing"&&!falling&&
+    Math.max(Math.abs(e.clientX-ptrStart.x),Math.abs(e.clientY-ptrStart.y))<24&&
+    Math.abs(ptrStart.cx-px)+Math.abs(ptrStart.cy-py)!==1)
+  invalidTap(ptrStart.cx,ptrStart.cy);
+ ptrStart=null});
 boardEl.addEventListener("pointercancel",()=>{ptrStart=null});
 document.querySelectorAll("#dpad button").forEach(btn=>{
- btn.addEventListener("pointerdown",e=>{if(YT.hostPaused||phase!=="playing")return;e.preventDefault();
+ btn.addEventListener("pointerdown",e=>{e.preventDefault();
   const now=performance.now();if(now-lastInputAt<30)return;lastInputAt=now;
   const d=btn.dataset.dir.split(",").map(Number);tryMove(d[0],d[1])})});
 document.addEventListener("keydown",e=>{
- if(YT.hostPaused){e.preventDefault();return;}
  const k=e.key.toLowerCase();
  if(["arrowup","arrowdown","arrowleft","arrowright"," "].includes(k))e.preventDefault();
  if(k==="p"||k==="escape"){
+  if(subOverlayOpen()){if(k==="escape"){$("ovTut").classList.remove("on");$("ovSet").classList.remove("on")}return}
   if(phase==="playing")pauseGame();else if(phase==="paused")resumeGame();return}
  if(k===" "||k==="enter"){
   if(phase==="ready")startGame();
-  else if(phase==="over"){if(visualTs-overAt>=800)startGame()}
+  else if(phase==="over"){if(performance.now()-overAt>=800)startGame()}
   else if(phase==="paused")resumeGame();
   return}
  if(phase!=="playing")return;
@@ -806,36 +839,36 @@ document.addEventListener("keydown",e=>{
   arrowleft:[-1,0],a:[-1,0],arrowright:[1,0],d:[1,0]};
  if(map[k]&&!e.repeat)tryMove(map[k][0],map[k][1]);
 });
-// Page Visibility is only a fallback for the standalone web build.
-if(!YT.inEnv)document.addEventListener("visibilitychange",()=>{
+document.addEventListener("visibilitychange",()=>{
  if(document.hidden&&phase==="playing")pauseGame()});
-window.addEventListener("resize",()=>{if(YT.hostPaused)return;tiles.forEach(t=>t.sig="");layoutPenguin()});
+window.addEventListener("resize",()=>{tiles.forEach(t=>t.sig="");layoutPenguin()});
 /* ---------- UI wiring ---------- */
-const unpaused=fn=>(...args)=>{if(!YT.hostPaused)return fn(...args);};
-$("startBtn").onclick=unpaused(startGame);
-$("againBtn").onclick=unpaused(()=>{if(visualTs-overAt>=800)startGame()});
-$("homeBtn").onclick=unpaused(()=>{adAt=null;phase="ready";refreshHome();show("scrHome")});
-$("pauseBtn").onclick=unpaused(pauseGame);
-$("resumeBtn").onclick=unpaused(resumeGame);
-$("restartBtn").onclick=unpaused(()=>{$("ovPause").classList.remove("on");startGame()});
-$("quitBtn").onclick=unpaused(()=>{$("ovPause").classList.remove("on");adAt=null;phase="ready";refreshHome();show("scrHome")});
-$("tutBtn").onclick=unpaused(()=>$("ovTut").classList.add("on"));
-$("setBtn").onclick=unpaused(()=>$("ovSet").classList.add("on"));
-$("pauseTutBtn").onclick=unpaused(()=>$("ovTut").classList.add("on"));
-$("pauseSetBtn").onclick=unpaused(()=>$("ovSet").classList.add("on"));
+$("startBtn").onclick=startGame;
+$("againBtn").onclick=()=>{if(performance.now()-overAt>=800)startGame()};
+$("homeBtn").onclick=()=>{phase="ready";refreshHome();show("scrHome")};
+$("pauseBtn").onclick=pauseGame;
+$("resumeBtn").onclick=resumeGame;
+$("restartBtn").onclick=()=>{$("ovPause").classList.remove("on");startGame()};
+$("quitBtn").onclick=()=>{$("ovPause").classList.remove("on");phase="ready";refreshHome();show("scrHome")};
+$("tutBtn").onclick=()=>$("ovTut").classList.add("on");
+$("setBtn").onclick=()=>$("ovSet").classList.add("on");
+$("pauseTutBtn").onclick=()=>$("ovTut").classList.add("on");
+$("pauseSetBtn").onclick=()=>$("ovSet").classList.add("on");
 document.querySelectorAll("[data-close]").forEach(b=>
- b.onclick=unpaused(()=>$(b.dataset.close).classList.remove("on")));
-$("muteSwitch").onclick=unpaused(()=>{muted=!muted;if(muted)silenceAudio();
- YT.set("ice-island-muted",muted?"1":"0");applyLang()});
+ b.onclick=()=>$(b.dataset.close).classList.remove("on"));
+$("muteSwitch").onclick=()=>{muted=!muted;
+ YT.set("ice-island-muted",muted?"1":"0");applyLang()};
 function refreshHome(){
  $("homeBestScore").textContent=fmtN(bestScore);
  $("homeBestTime").textContent=fmtT(bestTime);
+ updateSidebar();
 }
 function legendCell(style,inner,label){return '<div><div class="cell" style="background:'+style+'">'+(inner||"")+"</div>"+label+"</div>"}
 function applyLang(){
  const t=T();document.documentElement.lang=lang==="zh"?"zh-Hant":lang;
  document.querySelectorAll("[data-i18n]").forEach(el=>{
   const v=t[el.dataset.i18n];if(typeof v==="string")el.textContent=v});
+ $("hint").textContent=t.controlsText;
  $("goalLine").textContent=t.goal;$("tagline").textContent=t.tagline;$("tagline2").textContent=t.tagline;$("tagline3").textContent=t.tagline;
  $("startBtn").textContent=t.start;$("againBtn").textContent=t.again;
  $("homeBtn").textContent=t.home;$("resumeBtn").textContent=t.resume;
@@ -861,14 +894,12 @@ function applyLang(){
  LANGS.forEach(([code,name])=>{
   const b=document.createElement("button");
   b.className="langbtn"+(code===lang?" sel":"");b.textContent=name;
-  b.onclick=unpaused(()=>{lang=code;YT.set("ice-island-lang",code);applyLang()});
+  b.onclick=()=>{lang=code;YT.set("ice-island-lang",code);applyLang()};
   $("langList").appendChild(b)});
  if(stageIdx>=0)$("stagePill").textContent=t.stages[stageIdx];
  refreshHome();
 }
 resetGame();phase="ready";applyLang();show("scrHome");
-YT.onPause(suspendHost);YT.onResume(resumeHost);
-if(YT.hostPaused)suspendHost();else scheduleFrame();
 </script>
 </body>
 </html>
